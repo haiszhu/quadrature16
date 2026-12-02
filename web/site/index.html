@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laplace convergence · quadrature16</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <nav aria-label="Examples"><a href="index.html" aria-current="page">Convergence</a><a href="field.html">Interior field</a></nav>
+  <header>
+    <h1>Laplace convergence</h1>
+    <p>quadrature16 compiled from Fortran to WebAssembly; everything below runs in this tab.</p>
+  </header>
+
+  <section class="card problem" aria-label="Problem">
+    <p>Torus with radii 2 and 1, split into <i>m<sub>p</sub></i>&thinsp;×&thinsp;<i>n<sub>p</sub></i> panels of 16&thinsp;×&thinsp;16 Gauss–Legendre nodes.
+       Interior Dirichlet problem with exact solution <span class="eq">u(x) = 1/|x − r<sub>1</sub>| − 1/|x − r<sub>2</sub>|</span>,
+       sources in the plane <span class="eq">z = 0</span> at distance 4 from the axis (1 from the torus), as in <code>examples/run_figure2_w16.m</code>.</p>
+    <p>Double-layer equation <span class="eq">(I + D)μ = 2g</span> solved by GMRES, near/self weights from <code>quadSD_w16</code>;
+       then <span class="eq">u = Dμ</span> at 4027 interior grid points and the error against the exact solution.</p>
+  </section>
+
+  <div class="controls">
+    <label class="param">Meshes <i>k</i>&thinsp;×&thinsp;2<i>k</i>, from 2&thinsp;×&thinsp;4 up to
+      <select id="upto">
+        <option value="3">3×6</option>
+        <option value="4">4×8</option>
+        <option value="5">5×10</option>
+        <option value="6">6×12</option>
+        <option value="7">7×14</option>
+        <option value="8" selected>8×16</option>
+      </select>
+    </label>
+    <div class="buttons">
+      <button class="primary" id="run">Run</button>
+      <button id="stop" disabled>Stop</button>
+    </div>
+  </div>
+  <p class="plan" id="plan"></p>
+  <div class="status" id="status"><span class="spinner"></span><span id="status-text">Press Run.</span></div>
+
+  <div class="results">
+    <section class="card" aria-label="Convergence plot">
+      <h2>Error against N</h2>
+      <svg id="plot" viewBox="0 0 520 340" role="img" aria-label="Maximum interior error against the number of surface nodes"></svg>
+    </section>
+    <section class="card" aria-label="Results table">
+      <h2>Results</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Mesh</th><th>N</th><th>GMRES</th><th>max error</th><th>rel. error</th><th>time</th></tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <details>
+    <summary>Program output</summary>
+    <pre id="log"></pre>
+  </details>
+
+  <footer>
+    Fortran: <code>src/</code> and <code>web/fortran/lap_convergence.f90</code>, compiled with LFortran (LLVM backend) to wasm32 and linked with Emscripten.
+    The same program runs natively: <code>web/build-native.sh</code>.
+  </footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

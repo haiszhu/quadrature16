@@ -1,0 +1,110 @@
+--- a/src/quadrature16_mid.f90
++++ b/src/quadrature16_mid.f90
+@@ -383,7 +383,7 @@
+       integer(8) :: p,ip,ip_right,pr,direction,n_panel,np,cols,parameter_order(2),density_column(16,16)
+       integer(8) :: panel_count(3),row,nparent,nchild,nsplit,nlayout,first_panel,last_panel
+       integer(8), allocatable :: ncols(:),panel_id(:,:),panel_row(:),needed(:),panel_mirror(:),panel_pair(:,:,:)
+-      integer(8) :: node_order(npq),reverse_nodes(npq)
++      integer(8) :: node_order(npq),reverse_nodes(npq),jq
+       real(8) :: box_center(3),box_frame(3,3),box_halfsize4(3),box_halfsize5(3),box_halfsize6(3)
+       real(8) :: scale_box4,scale_box5,scale_box6,d_box4,d_box5,d_box6
+       real(8), allocatable :: row_ratio(:),split_ratio(:),v_edges(:),panels_all(:,:)
+@@ -620,7 +620,9 @@
+           do k=1,3
+             call dgemm('N','N',nq,16_8,16_8,1d0,Pu,nq,C_Xp(:,:,k),16_8,0d0,Xtmp,nq)
+             call dgemm('N','T',nq,nv,16_8,1d0,Xtmp,nq,Pv,nv,0d0,X,nq)
+-            sq_x(cols+node_order,k)=reshape(X,[npq])
++            do jq=1,npq
++              sq_x(cols+node_order(jq),k)=X(mod(jq-1,nq)+1,(jq-1)/nq+1)
++            enddo
+             call dgemm('N','N',nq,16_8,16_8,1d0,Pu,nq,C_Xip(:,:,k,1),16_8,0d0,Xtmp,nq)
+             call dgemm('N','T',nq,nv,16_8,1d0,Xtmp,nq,Pv,nv,0d0,rt(:,:,k),nq)
+             call dgemm('N','N',nq,16_8,16_8,1d0,Pu,nq,C_Xip(:,:,k,2),16_8,0d0,Xtmp,nq)
+@@ -631,9 +633,13 @@
+           normal_h(:,3)=reshape(rp(:,:,1)*rt(:,:,2)-rp(:,:,2)*rt(:,:,1),[npq])
+           weight_h=sqrt(sum(normal_h**2,dim=2))
+           do k=1,3
+-            sq_nx(cols+node_order,k)=normal_h(:,k)/weight_h
++            do jq=1,npq
++              sq_nx(cols+node_order(jq),k)=normal_h(jq,k)/weight_h(jq)
++            enddo
+           enddo
+-          sq_w(cols+node_order)=product(half)*weight_h*wq
++          do jq=1,npq
++            sq_w(cols+node_order(jq))=product(half)*weight_h(jq)*wq(jq)
++          enddo
+           ! Only the canonical-left panel supplies the paired density operators.
+           if (b(1)+b(2)<0d0) then
+             call legendrevec(15_8,tu,Pu)
+@@ -1614,7 +1620,7 @@
+       integer(8) :: p,ip,ip_right,pr,direction,n_panel,np,cols,parameter_order(2),density_column(16,16)
+       integer(8) :: panel_count(3),row,nparent,nchild,nsplit,nlayout,first_panel,last_panel
+       integer(8), allocatable :: ncols(:),panel_id(:,:),panel_row(:),needed(:),panel_mirror(:),panel_pair(:,:,:)
+-      integer(8) :: node_order(npq),reverse_nodes(npq)
++      integer(8) :: node_order(npq),reverse_nodes(npq),jq
+       real(8) :: box_center(3),box_frame(3,3),box_halfsize4(3),box_halfsize5(3),box_halfsize6(3)
+       real(8) :: scale_box4,scale_box5,scale_box6,d_box4,d_box5,d_box6
+       real(8), allocatable :: row_ratio(:),split_ratio(:),v_edges(:),panels_all(:,:)
+@@ -1851,7 +1857,9 @@
+           do k=1,3
+             call dgemm('N','N',nq,16_8,16_8,1d0,Pu,nq,C_Xp(:,:,k),16_8,0d0,Xtmp,nq)
+             call dgemm('N','T',nq,nv,16_8,1d0,Xtmp,nq,Pv,nv,0d0,X,nq)
+-            sq_x(cols+node_order,k)=reshape(X,[npq])
++            do jq=1,npq
++              sq_x(cols+node_order(jq),k)=X(mod(jq-1,nq)+1,(jq-1)/nq+1)
++            enddo
+             call dgemm('N','N',nq,16_8,16_8,1d0,Pu,nq,C_Xip(:,:,k,1),16_8,0d0,Xtmp,nq)
+             call dgemm('N','T',nq,nv,16_8,1d0,Xtmp,nq,Pv,nv,0d0,rt(:,:,k),nq)
+             call dgemm('N','N',nq,16_8,16_8,1d0,Pu,nq,C_Xip(:,:,k,2),16_8,0d0,Xtmp,nq)
+@@ -1862,9 +1870,13 @@
+           normal_h(:,3)=reshape(rp(:,:,1)*rt(:,:,2)-rp(:,:,2)*rt(:,:,1),[npq])
+           weight_h=sqrt(sum(normal_h**2,dim=2))
+           do k=1,3
+-            sq_nx(cols+node_order,k)=normal_h(:,k)/weight_h
++            do jq=1,npq
++              sq_nx(cols+node_order(jq),k)=normal_h(jq,k)/weight_h(jq)
++            enddo
+           enddo
+-          sq_w(cols+node_order)=product(half)*weight_h*wq
++          do jq=1,npq
++            sq_w(cols+node_order(jq))=product(half)*weight_h(jq)*wq(jq)
++          enddo
+           ! Only the canonical-left panel supplies the paired density operators.
+           if (b(1)+b(2)<0d0) then
+             call legendrevec(15_8,tu,Pu)
+@@ -2619,7 +2631,7 @@
+       integer(8) :: p,ip,ip_right,pr,direction,n_panel,np,cols,parameter_order(2),density_column(16,16)
+       integer(8) :: panel_count(3),row,nparent,nchild,nsplit,nlayout,first_panel,last_panel
+       integer(8), allocatable :: ncols(:),panel_id(:,:),panel_row(:),needed(:),panel_mirror(:),panel_pair(:,:,:)
+-      integer(8) :: node_order(npq),reverse_nodes(npq)
++      integer(8) :: node_order(npq),reverse_nodes(npq),jq
+       real(8) :: box_center(3),box_frame(3,3),box_halfsize4(3),box_halfsize5(3),box_halfsize6(3)
+       real(8) :: scale_box4,scale_box5,scale_box6,d_box4,d_box5,d_box6
+       real(8), allocatable :: row_ratio(:),split_ratio(:),v_edges(:),panels_all(:,:)
+@@ -2856,7 +2868,9 @@
+           do k=1,3
+             call dgemm('N','N',nq,16_8,16_8,1d0,Pu,nq,C_Xp(:,:,k),16_8,0d0,Xtmp,nq)
+             call dgemm('N','T',nq,nv,16_8,1d0,Xtmp,nq,Pv,nv,0d0,X,nq)
+-            sq_x(cols+node_order,k)=reshape(X,[npq])
++            do jq=1,npq
++              sq_x(cols+node_order(jq),k)=X(mod(jq-1,nq)+1,(jq-1)/nq+1)
++            enddo
+             call dgemm('N','N',nq,16_8,16_8,1d0,Pu,nq,C_Xip(:,:,k,1),16_8,0d0,Xtmp,nq)
+             call dgemm('N','T',nq,nv,16_8,1d0,Xtmp,nq,Pv,nv,0d0,rt(:,:,k),nq)
+             call dgemm('N','N',nq,16_8,16_8,1d0,Pu,nq,C_Xip(:,:,k,2),16_8,0d0,Xtmp,nq)
+@@ -2867,9 +2881,13 @@
+           normal_h(:,3)=reshape(rp(:,:,1)*rt(:,:,2)-rp(:,:,2)*rt(:,:,1),[npq])
+           weight_h=sqrt(sum(normal_h**2,dim=2))
+           do k=1,3
+-            sq_nx(cols+node_order,k)=normal_h(:,k)/weight_h
++            do jq=1,npq
++              sq_nx(cols+node_order(jq),k)=normal_h(jq,k)/weight_h(jq)
++            enddo
+           enddo
+-          sq_w(cols+node_order)=product(half)*weight_h*wq
++          do jq=1,npq
++            sq_w(cols+node_order(jq))=product(half)*weight_h(jq)*wq(jq)
++          enddo
+           ! Only the canonical-left panel supplies the paired density operators.
+           if (b(1)+b(2)<0d0) then
+             call legendrevec(15_8,tu,Pu)
