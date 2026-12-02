@@ -144,10 +144,11 @@ contains
         inside,outside,xc,rt0,rp0,e1,e2,e3,r,xyz,d16,d128,lambda1)
   end subroutine select_near
 
-  subroutine panel_dlp(k,m,tx,tnx,onsurface,target_idx,WD,nbad)
-    ! quadSD_w16, DLP only: WD(m,256) for the m targets tx of panel k.
+  subroutine panel_dlp(k,m,tx,tnx,onsurface,target_idx,t0_in,h_in,WD,nbad)
+    ! quadSD_w16, DLP only: WD(m,256) for the m targets tx of panel k. t0_in, h_in: known parameter point and
+    ! height of each target (NaN: quadSD_w16 projects the target).
     integer(8), intent(in) :: k,m,onsurface,target_idx(m)
-    real(8), intent(in) :: tx(3,m),tnx(3,m)
+    real(8), intent(in) :: tx(3,m),tnx(3,m),t0_in(2,m),h_in(m)
     real(8), intent(out) :: WD(m,n16)
     integer(8), intent(out) :: nbad
     real(8) :: t0(2,m),h(m),tau0(2,m),WS_d(1,1),WSn_d(1,1,1),WDn_d(1,1,1,1),work(1),xb(3,1),tcen(2),tsca(2),nan
@@ -158,7 +159,7 @@ contains
     allocate(cxb(16,16,3,2),cxpb(16,16,3,2,2),cxppb(16,16,3,3,2),cols_typeb(2304,2))
     cxb=0.0d0; cxpb=0.0d0; cxppb=0.0d0; cols_typeb=0_8
     nan=ieee_value(0.0d0,ieee_quiet_nan)
-    t0=nan; h=nan; tau0=nan
+    t0=t0_in; h=h_in; tau0=nan
     WS_d=0.0d0; WSn_d=0.0d0; WDn_d=0.0d0; work=0.0d0; xb=0.0d0; tcen=0.0d0; tsca=0.0d0
     WD=0.0d0
     do i=1,n16
@@ -176,11 +177,14 @@ contains
   end subroutine panel_dlp
 
   subroutine build_near()
-    ! Near/self rows of AD for every panel; quadSD_w16 weights, stored per row.
-    integer(8) :: k,i,m,p,total,nbad,bad
+    ! Near/self rows of AD for every panel; quadSD_w16 weights, stored per row. As in
+    ! examples/run_figure2_w16_generic.m, each surface target gets its parameter point relative to the source
+    ! panel, t0 = (u,v) + 2*(panel offset, wrapped periodically), and h = 0, so no projection is needed.
+    integer(8) :: k,i,m,p,total,nbad,bad,kt,l,i0,j0
     logical(c_bool), allocatable :: inside(:,:)
     integer(8), allocatable :: idx(:),tidx(:)
-    real(8), allocatable :: WD(:,:)
+    real(8), allocatable :: WD(:,:),t0(:,:),h(:)
+    real(8) :: di,dj
     if (allocated(near_ptr)) deallocate(near_ptr,near_idx,nearW)
     allocate(inside(N,npan),near_ptr(npan+1))
     near_ptr(1)=1
@@ -193,22 +197,29 @@ contains
     bad=0
     do k=1,npan
       m=near_ptr(k+1)-near_ptr(k)
-      allocate(idx(m),tidx(m),WD(m,n16))
+      allocate(idx(m),tidx(m),WD(m,n16),t0(2,m),h(m))
+      i0=mod(k-1,mp)+1; j0=(k-1)/mp+1
       p=0
       do i=1,N
         if (.not.inside(i,k)) cycle
         p=p+1
         idx(p)=i
         tidx(p)=0
-        if ((i-1)/n16+1==k) tidx(p)=i-n16*(k-1)   ! node of this panel
+        kt=(i-1)/n16+1
+        if (kt==k) tidx(p)=i-n16*(k-1)   ! node of this panel
+        l=i-n16*(kt-1)
+        di=modulo(real(mod(kt-1,mp)+1-i0,8)+0.5d0*mp,real(mp,8))-0.5d0*mp
+        dj=modulo(real((kt-1)/mp+1-j0,8)+0.5d0*np,real(np,8))-0.5d0*np
+        t0(:,p)=[g16(mod(l-1,16_8)+1)+2.0d0*di,g16((l-1)/16+1)+2.0d0*dj]
+        h(p)=0.0d0
       enddo
-      call panel_dlp(k,m,sx(:,idx),snx(:,idx),1_8,tidx,WD,nbad)
+      call panel_dlp(k,m,sx(:,idx),snx(:,idx),1_8,tidx,t0,h,WD,nbad)
       bad=bad+nbad
       do p=1,m
         near_idx(near_ptr(k)+p-1)=idx(p)
         nearW(:,near_ptr(k)+p-1)=WD(p,:)
       enddo
-      deallocate(idx,tidx,WD)
+      deallocate(idx,tidx,WD,t0,h)
     enddo
     if (bad>0) print '(a,i0,a)','  warning: ',bad,' near/self rows with ier/=0'
   end subroutine build_near
@@ -329,7 +340,7 @@ contains
     real(8), intent(out) :: u(m)
     logical(c_bool), allocatable :: inside(:)
     integer(8), allocatable :: idx(:),tidx(:)
-    real(8), allocatable :: WD(:,:),tn(:,:)
+    real(8), allocatable :: WD(:,:),tn(:,:),t0(:,:),h(:)
     real(8) :: q(3,n16),d(3),r2,acc
     integer(8) :: k,i,j,p,mk,c0,nbad,bad
     allocate(inside(m))
@@ -353,7 +364,7 @@ contains
       enddo
       mk=count(inside)
       if (mk==0) cycle
-      allocate(idx(mk),tidx(mk),WD(mk,n16),tn(3,mk))
+      allocate(idx(mk),tidx(mk),WD(mk,n16),tn(3,mk),t0(2,mk),h(mk))
       p=0
       do i=1,m
         if (.not.inside(i)) cycle
@@ -362,12 +373,13 @@ contains
       enddo
       tidx=0_8
       tn=0.0d0
-      call panel_dlp(k,mk,targs(:,idx),tn,0_8,tidx,WD,nbad)
+      t0=ieee_value(0.0d0,ieee_quiet_nan); h=t0(1,1)
+      call panel_dlp(k,mk,targs(:,idx),tn,0_8,tidx,t0,h,WD,nbad)
       bad=bad+nbad
       do p=1,mk
         u(idx(p))=u(idx(p))+0.5d0*dot_product(WD(p,:),mu(c0+1:c0+n16))
       enddo
-      deallocate(idx,tidx,WD,tn)
+      deallocate(idx,tidx,WD,tn,t0,h)
     enddo
     if (bad>0) print '(a,i0,a)','  warning: ',bad,' near interior rows with ier/=0'
   end subroutine evaluate
@@ -398,28 +410,75 @@ contains
     t_solve=real(c1-c0,8)/real(rate,8)
   end subroutine solve_dirichlet
 
+  subroutine circle_targets(targs)
+    ! The 40 fixed interior targets of examples/run_figure2_w16_generic.m: the circle of tube centres
+    ! (radius 2, z = 0) at angles -pi + 2 pi (i-1)/40, distance 1 from the surface.
+    real(8), intent(out) :: targs(3,40)
+    integer(8) :: i
+    real(8) :: s2
+    do i=1,40
+      s2=-pi+2.0d0*pi*real(i-1,8)/40.0d0
+      targs(:,i)=[a_tor*cos(s2),a_tor*sin(s2),0.0d0]
+    enddo
+  end subroutine circle_targets
+
+  subroutine evaluate_gl26(mu,targs,m,u)
+    ! u = D mu with a 26 x 26 Gauss rule on every panel of the exact torus, mu interpolated from the GL16
+    ! nodes (examples/run_figure2_w16_generic.m): u(x) = (1/4pi) sum (y-x).n w mu / |y-x|^3.
+    integer(8), intent(in) :: m
+    real(8), intent(in) :: mu(N),targs(3,m)
+    real(8), intent(out) :: u(m)
+    real(8) :: g26(26),w26(26),P26(26,16),L(26,16),Mq(26,26),y(3),yu(3),yv(3),nw(3),d(3),r2,th,ph,ht,hp
+    integer(8) :: k,i,j,a,b,c0,t
+    call compute_gauss_legendre(26_8,g26,w26)
+    call compute_legendre_values(15_8,g26,p=P26)
+    L=matmul(P26,Vinv)                       ! values at GL26 from values at GL16
+    ht=pi/mp; hp=pi/np
+    u=0.0d0
+    do j=1,np
+      do i=1,mp
+        k=i+mp*(j-1)
+        c0=n16*(k-1)
+        Mq=matmul(L,matmul(reshape(mu(c0+1:c0+n16),[16,16]),transpose(L)))
+        do b=1,26
+          do a=1,26
+            th=(g26(a)+orig-1.0d0+2.0d0*i)*ht
+            ph=(g26(b)+orig-1.0d0+2.0d0*j)*hp
+            y=torus_x(th,ph)
+            yu=ht*[-b_tor*sin(th)*cos(ph),-b_tor*sin(th)*sin(ph),b_tor*cos(th)]
+            yv=hp*[-(a_tor+b_tor*cos(th))*sin(ph),(a_tor+b_tor*cos(th))*cos(ph),0.0d0]
+            nw=cross(yv,yu)*w26(a)*w26(b)*Mq(a,b)/(4.0d0*pi)
+            do t=1,m
+              d=y-targs(:,t)
+              r2=d(1)*d(1)+d(2)*d(2)+d(3)*d(3)
+              u(t)=u(t)+(d(1)*nw(1)+d(2)*nw(2)+d(3)*nw(3))/(r2*sqrt(r2))
+            enddo
+          enddo
+        enddo
+      enddo
+    enddo
+  end subroutine evaluate_gl26
+
   subroutine run_case(mp_in,np_in)
-    ! Convergence example: solve, evaluate on the interior grid, print one result row
-    ! "mp x np N its relres m max_err rel_err t_near t_solve t_eval".
+    ! Convergence example of examples/run_figure2_w16_generic.m: solve, then the relative L2 error of u at
+    ! the 40 circle targets (GL26 evaluation). Prints one row
+    ! "mp x np N its relres relL2 t_near t_solve t_eval".
     integer(8), intent(in) :: mp_in,np_in
-    real(8), allocatable :: targs(:,:),u(:),uex(:)
-    real(8) :: relres,max_err,rel_err,t_near,t_solve,t_eval
-    integer(8) :: i,iters,m,c0,c1,rate
+    real(8) :: targs(3,40),u(40),uex(40)
+    real(8) :: relres,rel_l2,t_near,t_solve,t_eval
+    integer(8) :: i,iters,c0,c1,rate
     call solve_dirichlet(mp_in,np_in,iters,relres,t_near,t_solve)
-    call interior_targets(targs,m)
-    allocate(u(m),uex(m))
-    print '(a,i0,a)','# interior evaluation at ',m,' targets'
+    call circle_targets(targs)
+    print '(a)','# evaluation at 40 targets'
     call system_clock(c0,rate)
-    call evaluate(mu,targs,m,u)
+    call evaluate_gl26(mu,targs,40_8,u)
     call system_clock(c1)
     t_eval=real(c1-c0,8)/real(rate,8)
-    do i=1,m
+    do i=1,40
       uex(i)=u_exact(targs(:,i))
     enddo
-    max_err=maxval(abs(u-uex))
-    rel_err=max_err/maxval(abs(uex))
-    print '(i3,a,i3,i8,i5,es10.2,i6,2es11.2,3f9.2)',mp,' x',np,N,iters,relres,m,max_err,rel_err, &
-        t_near,t_solve,t_eval
+    rel_l2=norm2(u-uex)/norm2(uex)
+    print '(i3,a,i3,i8,i5,es10.2,es11.3,3f9.2)',mp,' x',np,N,iters,relres,rel_l2,t_near,t_solve,t_eval
   end subroutine run_case
 
 end module lap_demo_mod

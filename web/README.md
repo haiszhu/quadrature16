@@ -3,8 +3,8 @@
 Two Laplace examples built on `examples/run_figure2_w16.m`, compiled from the Fortran sources with LFortran
 (LLVM backend) to wasm32. They run in browser pages (`site/`) or with node.
 
-- Convergence: error on the 21^3 interior grid of the MATLAB example, for the meshes k x 2k from 2 x 4 up
-  to a chosen one (at most 8 x 16).
+- Convergence: the study of `examples/run_figure2_w16_generic.m`, meshes p x p from 2 x 2 up to a chosen one,
+  relative L2 error at the 40 targets on the circle of tube centres (GL26 evaluation per panel).
 - Interior field: u at the 4027 interior targets of the MATLAB example, colored by error in a 3D view
   with the panels (as its figure 3).
 
@@ -30,7 +30,7 @@ Homebrew emscripten 7.0.1), node 26.
 
 ```bash
 EM_CACHE=$HOME/.cache/lfortran-emscripten ./build-lfortran.sh wasm
-node build/wasm/lap_convergence.js 8        # sweep 2x4, 3x6, ..., 8x16
+node build/wasm/lap_convergence.js 8        # sweep 2x2, 3x3, ..., 8x8
 node build/wasm/lap_convergence.js 5 10     # one mesh
 node build/wasm/lap_field.js 4 8            # mesh 4x8, prints u and u_exact at every target
 python3 -m http.server 8000 -d site         # pages at http://localhost:8000
@@ -38,18 +38,15 @@ python3 -m http.server 8000 -d site         # pages at http://localhost:8000
 
 ## Results (wasm32)
 
-The two sources sit at distance 4 from the torus axis, 1 from the outer equator, as in
-`examples/run_figure2_w16.m` (`src_radius` in `fortran/lap_demo_mod.f90`).
+The two sources sit at distance 4 from the torus axis, as in the MATLAB examples (`src_radius` in
+`fortran/lap_demo_mod.f90`). As in `run_figure2_w16_generic.m`, each on-surface target gets its parameter
+point relative to the source panel (panel offset, wrapped periodically) and h = 0.
 
-Convergence, max 8 x 16 (max error; native gfortran, the wasm values agree):
+Convergence, relative L2 error at the 40 targets (native gfortran; MATLAB `run_figure2_w16_generic`):
 
-| mp x np | 2 x 4 | 3 x 6 | 4 x 8 | 5 x 10 | 6 x 12 | 7 x 14 | 8 x 16 |
-|---|---|---|---|---|---|---|---|
-| max err | 6.5e-4 | 8.1e-6 | 5.4e-8 | 2.9e-8 | 2.7e-8 | 1.2e-9 | 2.3e-11 |
-
-The MATLAB example gives 5.423e-08 at 4 x 8, as here. From 4 x 8 to 6 x 12 the error is set by how well
-the panels resolve the data near the sources; it depends on np, not mp (12 x 12 gives the same 2.7e-8 as
-6 x 12). With src_radius = 5 the same sweep goes 4.8e-6, 4.5e-8, 2.3e-10, 7.8e-11, 1.0e-11, 4.8e-13,
-2.0e-14. A wasm mesh takes about 10 s (2 x 4) to 45 s (8 x 16).
+| p x p | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|
+| here | 4.429e-4 | 2.504e-5 | 2.186e-6 | 3.947e-8 | 1.099e-9 | 1.125e-10 | 8.189e-13 | 2.051e-12 |
+| MATLAB | 4.429e-4 | 2.504e-5 | 2.186e-6 | 3.947e-8 | 1.099e-9 | 1.125e-10 | 8.176e-13 | 2.046e-12 |
 
 Interior field (node): 4 x 8, 4027 points, 14 s.

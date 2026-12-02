@@ -1,8 +1,9 @@
-// Convergence page: run the meshes k x 2k, k = 2..(chosen), one per fresh instance of lap_convergence in
-// worker.js; parse each result row and draw the table and the error against N.
+// Convergence page (examples/run_figure2_w16_generic.m): run the meshes p x p, p = 2..(chosen), one per fresh
+// instance of lap_convergence in worker.js; parse each result row and draw the table and the relative L2
+// error at the 40 circle targets against N.
 const NUM = '([-+0-9.Ee]+)';
-// "  3 x  6    4608   14  6.72E-15  4027   8.05E-06   1.06E-05     4.85     0.19     5.97"
-const ROW = new RegExp(`^\\s*(\\d+)\\s+x\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+${NUM}\\s+(\\d+)\\s+${NUM}\\s+${NUM}\\s+${NUM}\\s+${NUM}\\s+${NUM}\\s*$`);
+// "  2 x  2    1024   16  3.66E-15  4.429E-04     0.63     0.01     0.00"
+const ROW = new RegExp(`^\\s*(\\d+)\\s+x\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+${NUM}\\s+${NUM}\\s+${NUM}\\s+${NUM}\\s+${NUM}\\s*$`);
 
 const $ = (id) => document.getElementById(id);
 const key = (mp, np) => `${mp}x${np}`;
@@ -10,24 +11,24 @@ const label = (mp, np) => `${mp}×${np}`;
 
 const state = {
   meshes: [],           // [mp, np] of the current plan
-  results: new Map(),   // key -> {mp, np, N, its, maxErr, relErr, seconds}
+  results: new Map(),   // key -> {mp, np, N, its, err, seconds}
   pending: [],
   current: null,
   started: 0,
   worker: null,
 };
 
-// Meshes k x 2k, k = 2..mpmax.
-function sequence(mpmax) {
+// Meshes p x p, p = 2..pmax.
+function sequence(pmax) {
   const out = [];
-  for (let k = 2; k <= mpmax; k++) out.push([k, 2 * k]);
+  for (let p = 2; p <= pmax; p++) out.push([p, p]);
   return out;
 }
 
-// Rough wasm run time of one mesh in seconds, fitted to the measured runs (2x4 .. 6x12).
+// Rough wasm run time of one mesh in seconds: about 1.7 times the native run (fitted for 2x2 .. 9x9).
 const estimate = (mp, np) => {
   const N = 256 * mp * np;
-  return 7.5 + 8.5e-4 * N + 1.0e-8 * N * N;
+  return 1 + 1.7 * (0.4 + 3e-4 * N + 1.2e-8 * N * N);
 };
 
 function readPlan() {
@@ -98,7 +99,7 @@ function onWorkerMessage({ data }) {
     if (m) {
       const [mp, np] = [Number(m[1]), Number(m[2])];
       state.results.set(key(mp, np), {
-        mp, np, N: Number(m[3]), its: Number(m[4]), maxErr: Number(m[7]), relErr: Number(m[8]), seconds: null,
+        mp, np, N: Number(m[3]), its: Number(m[4]), err: Number(m[6]), seconds: null,
       });
     }
   } else if (data.type === 'done') {
@@ -159,15 +160,15 @@ function renderTable() {
     const r = state.results.get(k);
     const N = (256 * mp * np).toLocaleString('en-US');
     if (r) {
-      return `<tr><td>${label(mp, np)}</td><td>${N}</td><td>${r.its}</td><td>${fmtE(r.maxErr)}</td>
-        <td>${fmtE(r.relErr)}</td><td>${r.seconds == null ? '…' : `${r.seconds.toFixed(1)} s`}</td></tr>`;
+      return `<tr><td>${label(mp, np)}</td><td>${N}</td><td>${r.its}</td><td>${fmtE(r.err)}</td>
+        <td>${r.seconds == null ? '…' : `${r.seconds.toFixed(1)} s`}</td></tr>`;
     }
     const isCurrent = state.current && key(...state.current) === k;
     const note = isCurrent ? 'running…' : queued.has(k) ? 'queued' : '–';
-    return `<tr><td>${label(mp, np)}</td><td>${N}</td><td class="pending" colspan="4">${note}</td></tr>`;
+    return `<tr><td>${label(mp, np)}</td><td>${N}</td><td class="pending" colspan="3">${note}</td></tr>`;
   });
   $('rows').innerHTML = rows.join('') ||
-    '<tr><td class="pending" colspan="6" style="text-align:left">No results yet.</td></tr>';
+    '<tr><td class="pending" colspan="5" style="text-align:left">No results yet.</td></tr>';
 }
 
 const SUP = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
@@ -179,7 +180,7 @@ function renderPlot() {
   const Ns = meshes.map(([a, b]) => 256 * a * b);
   const xmin = Math.log10(Math.min(...Ns)) - 0.08, xmax = Math.log10(Math.max(...Ns)) + 0.08;
   const done = [...state.results.values()].sort((a, b) => a.N - b.N);
-  const errs = done.map((r) => Math.log10(Math.max(r.maxErr, 1e-16)));
+  const errs = done.map((r) => Math.log10(Math.max(r.err, 1e-16)));
   let ymin = Math.min(-12, ...errs.map((e) => Math.floor(e)));
   let ymax = Math.max(-2, ...errs.map((e) => Math.ceil(e)));
   if ((ymax - ymin) % 2) ymin -= 1;
@@ -199,12 +200,12 @@ function renderPlot() {
   parts.push(`<line class="axis" x1="${L}" x2="${L}" y1="${T}" y2="${H - B}"/>`);
   parts.push(`<text x="${(L + W - R) / 2}" y="${H - 8}" text-anchor="middle">N (surface nodes)</text>`);
   if (done.length > 1) {
-    const d = done.map((r, i) => `${i ? 'L' : 'M'}${X(r.N).toFixed(1)},${Y(r.maxErr).toFixed(1)}`).join('');
+    const d = done.map((r, i) => `${i ? 'L' : 'M'}${X(r.N).toFixed(1)},${Y(r.err).toFixed(1)}`).join('');
     parts.push(`<path class="s1" d="${d}"/>`);
   }
   for (const r of done) {
-    parts.push(`<circle class="s1p" cx="${X(r.N)}" cy="${Y(r.maxErr)}" r="4.5"><title>${label(r.mp, r.np)}: max error ${fmtE(r.maxErr)}</title></circle>`);
-    parts.push(`<text class="lbl" x="${X(r.N)}" y="${Y(r.maxErr) - 10}" text-anchor="middle">${label(r.mp, r.np)}</text>`);
+    parts.push(`<circle class="s1p" cx="${X(r.N)}" cy="${Y(r.err)}" r="4.5"><title>${label(r.mp, r.np)}: relative L2 error ${fmtE(r.err)}</title></circle>`);
+    parts.push(`<text class="lbl" x="${X(r.N)}" y="${Y(r.err) - 10}" text-anchor="middle">${label(r.mp, r.np)}</text>`);
   }
   $('plot').innerHTML = parts.join('');
 }
